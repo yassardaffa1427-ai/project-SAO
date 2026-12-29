@@ -1,0 +1,33 @@
+:root {
+  /* Aether Design System Palette */
+  --aether-ink: #101D2B;
+  --aether-ink-90: rgba(16, 29, 43, 0.92);
+  --aether-ink-85: rgba(16, 29, 43, 0.85);
+  --aether-ink-70: rgba(16, 29, 43, 0.7);
+  --aether-slate: #23364A;
+  --aether-line: #526578;
+  --aether-paper: #F6F6ED;
+  --aether-mist: #BDCDDA;
+  --aether-gold: #FFC044;
+  --aether-press: #FFDB8B;
+  --aether-mint: #79E2BD;
+  --aether-alert: #FF9579;
+
+  /* Typography */
+  --font-display: 'Rajdhani', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Motion */
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+}
