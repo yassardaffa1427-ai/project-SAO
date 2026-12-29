@@ -1,16 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
-import { Camera, CameraOff, Check, ChevronsDown, RotateCcw } from 'lucide-react';
-import {
-  CursorPoint,
-  DEFAULT_SETTINGS_POS,
-  PanelPosition,
-  Screen,
-  STAGE_HEIGHT,
-  STAGE_WIDTH,
-  TrackingStatus,
-} from './types';
-import { clampSettingsPosition } from './utils/geometry';
+import { Camera, CameraOff, Check, ChevronsDown, Maximize2, Minimize2, RotateCcw } from 'lucide-react';
+import { CursorPoint, PanelPosition, Screen, TrackingStatus } from './types';
+import { clampSettingsPosition, getDefaultSettingsPosition } from './utils/geometry';
 import { playUiSound } from './utils/sound';
 import { EnterNameScreen } from './components/EnterNameScreen';
 import { StandbyScreen } from './components/StandbyScreen';
@@ -32,9 +24,11 @@ const HAND_CONNECTIONS: [number, number][] = [
 function drawHandSkeleton(
   ctx: CanvasRenderingContext2D,
   landmarks: StagePoint[] | null,
-  isPinching: boolean
+  isPinching: boolean,
+  width: number,
+  height: number
 ) {
-  ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+  ctx.clearRect(0, 0, width, height);
   if (!landmarks || landmarks.length < 21) return;
 
   const accent = isPinching ? '#FFC044' : '#79E2BD';
@@ -88,14 +82,25 @@ function drawHandSkeleton(
 }
 
 export default function App() {
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    height: typeof window !== 'undefined' ? window.innerHeight : 810,
+  }));
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
   const [screen, setScreen] = useState<Screen>('name');
   const [playerName, setPlayerName] = useState('');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [cursorTrail, setCursorTrail] = useState(false);
-  const [settingsPos, setSettingsPos] = useState<PanelPosition>(DEFAULT_SETTINGS_POS);
+  const [settingsPos, setSettingsPos] = useState<PanelPosition>(() =>
+    getDefaultSettingsPosition(
+      typeof window !== 'undefined' ? window.innerWidth : 1440,
+      typeof window !== 'undefined' ? window.innerHeight : 810
+    )
+  );
+  const [hasMovedPanel, setHasMovedPanel] = useState(false);
 
   const [demoTracking, setDemoTracking] = useState<TrackingStatus>('tracked');
-  const [scale, setScale] = useState(1);
 
   const [cursor, setCursor] = useState({ x: 488, y: 310, visible: false, isPinching: false });
   const [twoFingerUi, setTwoFingerUi] = useState({ active: false, progress: 0 });
@@ -115,19 +120,37 @@ export default function App() {
   const screenRef = useRef<Screen>('name');
   screenRef.current = screen;
 
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+
   const settingsPosRef = useRef(settingsPos);
   settingsPosRef.current = settingsPos;
 
-  // Responsive 16:9 stage scaling
+  // Full-screen responsive viewport tracking
   useEffect(() => {
-    const updateScale = () => {
-      const sx = window.innerWidth / STAGE_WIDTH;
-      const sy = window.innerHeight / STAGE_HEIGHT;
-      setScale(Math.min(sx, sy));
+    const onResize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setViewport({ width: w, height: h });
+      setSettingsPos((prev) => clampSettingsPosition(prev, w, h));
     };
-    updateScale();
-    window.addEventListener('resize', updateScale);
-    return () => window.removeEventListener('resize', updateScale);
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    window.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
   }, []);
 
   // Push cursor trail points periodically while enabled
@@ -200,7 +223,9 @@ export default function App() {
   }, [soundEnabled]);
 
   const resetPosition = useCallback(() => {
-    setSettingsPos(DEFAULT_SETTINGS_POS);
+    const { width, height } = viewportRef.current;
+    setSettingsPos(getDefaultSettingsPosition(width, height));
+    setHasMovedPanel(false);
     playUiSound('drop', soundEnabled);
   }, [soundEnabled]);
 
@@ -239,27 +264,19 @@ export default function App() {
     [openSettings, toggleSound, toggleTrail, openMap, openStats, closeSettings, backToSettings, resetPosition]
   );
 
-  // Convert stage coordinates to DOM element with data-hud-target
-  const hitTestStagePoint = useCallback(
-    (stageX: number, stageY: number): string | null => {
-      const stage = stageRef.current;
-      if (!stage) return null;
-      const rect = stage.getBoundingClientRect();
-      const clientX = rect.left + stageX * scale;
-      const clientY = rect.top + stageY * scale;
-      const el = document.elementFromPoint(clientX, clientY);
-      const targetEl = el?.closest('[data-hud-target]') as HTMLElement | null;
-      return targetEl?.dataset.hudTarget ?? null;
-    },
-    [scale]
-  );
+  // Hit test directly in live viewport coordinates
+  const hitTestStagePoint = useCallback((clientX: number, clientY: number): string | null => {
+    const el = document.elementFromPoint(clientX, clientY);
+    const targetEl = el?.closest('[data-hud-target]') as HTMLElement | null;
+    return targetEl?.dataset.hudTarget ?? null;
+  }, []);
 
   // Hand tracking telemetry handler
   const handleTelemetry = useCallback(
     (t: HandTelemetry) => {
       const ctx = skeletonCanvasRef.current?.getContext('2d');
       if (ctx) {
-        drawHandSkeleton(ctx, t.landmarks, t.isPinching);
+        drawHandSkeleton(ctx, t.landmarks, t.isPinching, viewportRef.current.width, viewportRef.current.height);
       }
 
       if (t.tracking === 'lost' || t.tracking === 'finding') {
@@ -307,11 +324,17 @@ export default function App() {
       // Active hand drag
       if (isMovingRef.current) {
         if (t.isPinching) {
+          const { width, height } = viewportRef.current;
+          setHasMovedPanel(true);
           setSettingsPos(
-            clampSettingsPosition({
-              x: t.x - dragOffsetRef.current.x,
-              y: t.y - dragOffsetRef.current.y,
-            })
+            clampSettingsPosition(
+              {
+                x: t.x - dragOffsetRef.current.x,
+                y: t.y - dragOffsetRef.current.y,
+              },
+              width,
+              height
+            )
           );
           return;
         } else {
@@ -357,6 +380,8 @@ export default function App() {
   const { videoRef, cameraMode, tracking: camTracking, errorText, startCamera, stopCamera } =
     useHandTracking({
       enabled: true,
+      stageWidth: viewport.width,
+      stageHeight: viewport.height,
       onTelemetry: handleTelemetry,
     });
 
@@ -369,7 +394,7 @@ export default function App() {
   useEffect(() => {
     if (cameraMode !== 'active') {
       const ctx = skeletonCanvasRef.current?.getContext('2d');
-      ctx?.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+      ctx?.clearRect(0, 0, viewportRef.current.width, viewportRef.current.height);
     }
   }, [cameraMode]);
 
@@ -379,28 +404,21 @@ export default function App() {
   const handleStartMouseDrag = (e: React.PointerEvent) => {
     if (activeTracking === 'lost') return;
     if (e.button !== 0) return;
-    const stage = stageRef.current;
-    if (!stage) return;
-    const rect = stage.getBoundingClientRect();
-    const sx = (e.clientX - rect.left) / scale;
-    const sy = (e.clientY - rect.top) / scale;
 
     isMovingRef.current = true;
     setIsMoving(true);
     dragOffsetRef.current = {
-      x: sx - settingsPosRef.current.x,
-      y: sy - settingsPosRef.current.y,
+      x: e.clientX - settingsPosRef.current.x,
+      y: e.clientY - settingsPosRef.current.y,
     };
     playUiSound('select', soundEnabled);
   };
 
   // Global mouse move & up inside stage
   const handlePointerMove = (e: React.PointerEvent) => {
-    const stage = stageRef.current;
-    if (!stage || cameraMode === 'active') return;
-    const rect = stage.getBoundingClientRect();
-    const sx = (e.clientX - rect.left) / scale;
-    const sy = (e.clientY - rect.top) / scale;
+    if (cameraMode === 'active') return;
+    const sx = e.clientX;
+    const sy = e.clientY;
 
     if (activeTracking === 'lost') {
       setCursor((c) => ({ ...c, visible: false }));
@@ -414,11 +432,16 @@ export default function App() {
     }
 
     if (isMovingRef.current) {
+      setHasMovedPanel(true);
       setSettingsPos(
-        clampSettingsPosition({
-          x: sx - dragOffsetRef.current.x,
-          y: sy - dragOffsetRef.current.y,
-        })
+        clampSettingsPosition(
+          {
+            x: sx - dragOffsetRef.current.x,
+            y: sy - dragOffsetRef.current.y,
+          },
+          viewportRef.current.width,
+          viewportRef.current.height
+        )
       );
       return;
     }
@@ -485,9 +508,7 @@ export default function App() {
     });
   };
 
-  const isMovedFromDefault =
-    settingsPos.x !== DEFAULT_SETTINGS_POS.x || settingsPos.y !== DEFAULT_SETTINGS_POS.y;
-  const showMoveBar = screen === 'settings' && activeTracking !== 'lost' && (isMoving || isMovedFromDefault);
+  const showMoveBar = screen === 'settings' && activeTracking !== 'lost' && (isMoving || hasMovedPanel);
   const showTopLeftPill = screen !== 'name' && !showMoveBar;
 
   return (
@@ -495,7 +516,6 @@ export default function App() {
       <div
         ref={stageRef}
         className="stage-frame"
-        style={{ transform: `scale(${scale})` }}
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
@@ -504,7 +524,7 @@ export default function App() {
         {/* Dark fallback backdrop when camera is off/loading */}
         <div className="camera-stage-bg" aria-hidden="true" />
 
-        {/* Real-time mirrored webcam preview filling the stage */}
+        {/* Real-time mirrored webcam preview filling 100% of the viewport */}
         <video
           ref={videoRef}
           className="camera-live-video"
@@ -517,8 +537,8 @@ export default function App() {
         <canvas
           ref={skeletonCanvasRef}
           className="hand-skeleton-canvas"
-          width={STAGE_WIDTH}
-          height={STAGE_HEIGHT}
+          width={viewport.width}
+          height={viewport.height}
         />
 
         {cameraMode !== 'active' && (
@@ -566,13 +586,22 @@ export default function App() {
               </span>
             </button>
           )}
+          <button
+            type="button"
+            className="cam-btn"
+            onClick={toggleFullscreen}
+            title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
         </div>
 
         {/* Top-left Tracking Status Pill */}
         {showTopLeftPill && (
           <TrackingStatusPill
             status={activeTracking}
-            style={{ left: 48, top: 44 }}
+            style={{ left: 32, top: 24 }}
             onClick={toggleDemoLost}
             title={
               cameraMode === 'active'
@@ -679,7 +708,7 @@ export default function App() {
             </div>
             <TrackingStatusPill
               status={activeTracking}
-              style={{ right: 48, top: 714 }}
+              style={{ right: 32, bottom: 36 }}
               onClick={toggleDemoLost}
             />
           </>

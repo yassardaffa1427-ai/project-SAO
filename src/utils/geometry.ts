@@ -3,31 +3,39 @@ import {
   PanelPosition,
   SETTINGS_PANEL_H,
   SETTINGS_PANEL_W,
-  STAGE_HEIGHT,
-  STAGE_WIDTH,
 } from '../types';
 
 const MARGIN = 16;
-const RESET_BAR_RIGHT_X = 708;
-const RESET_BAR_TOP_Y = 698;
 
-export function clampSettingsPosition(pos: PanelPosition): PanelPosition {
-  const minX = MARGIN - LAUNCHER_OFFSET_X; // launcher stays inside left margin
-  const maxX = STAGE_WIDTH - SETTINGS_PANEL_W - MARGIN;
+export function clampSettingsPosition(
+  pos: PanelPosition,
+  viewportW: number,
+  viewportH: number
+): PanelPosition {
+  const launcherMargin = viewportW < 640 ? MARGIN : MARGIN - LAUNCHER_OFFSET_X;
+  const minX = Math.min(launcherMargin, Math.max(MARGIN, viewportW - SETTINGS_PANEL_W - MARGIN));
+  const maxX = Math.max(minX, viewportW - SETTINGS_PANEL_W - MARGIN);
   const clampedX = Math.min(Math.max(pos.x, minX), maxX);
 
   const minY = MARGIN;
-  // Keep Reset bar uncovered when panel overlaps its horizontal span
-  const overlapsResetBar = clampedX < RESET_BAR_RIGHT_X;
+  const resetBarRight = Math.min(680, viewportW * 0.72);
+  const resetBarHeight = 96;
+  const overlapsResetBar = clampedX < resetBarRight;
   const bottomLimit = overlapsResetBar
-    ? RESET_BAR_TOP_Y - SETTINGS_PANEL_H
-    : STAGE_HEIGHT - SETTINGS_PANEL_H - MARGIN;
+    ? viewportH - SETTINGS_PANEL_H - resetBarHeight
+    : viewportH - SETTINGS_PANEL_H - MARGIN;
   const maxY = Math.max(minY, bottomLimit);
 
   return {
     x: Math.round(clampedX),
     y: Math.round(Math.min(Math.max(pos.y, minY), maxY)),
   };
+}
+
+export function getDefaultSettingsPosition(viewportW: number, viewportH: number): PanelPosition {
+  const idealX = viewportW < 640 ? 16 : Math.min(212, Math.max(128, Math.round(viewportW * 0.14)));
+  const idealY = Math.max(76, Math.round((viewportH - SETTINGS_PANEL_H) / 2));
+  return clampSettingsPosition({ x: idealX, y: idealY }, viewportW, viewportH);
 }
 
 export function formatPlayerDisplayName(rawName: string): string {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
-import { CameraMode, STAGE_HEIGHT, STAGE_WIDTH, TrackingStatus } from '../types';
+import { CameraMode, TrackingStatus } from '../types';
 
 export interface StagePoint {
   x: number;
@@ -20,6 +20,8 @@ export interface HandTelemetry {
 
 interface UseHandTrackingOptions {
   enabled: boolean;
+  stageWidth: number;
+  stageHeight: number;
   onTelemetry: (t: HandTelemetry) => void;
 }
 
@@ -28,22 +30,24 @@ const PINCH_EXIT_RATIO = 0.48;
 const SMOOTHING = 0.42;
 
 /**
- * Maps normalized MediaPipe landmark (0..1) onto the 1440x810 stage,
+ * Maps normalized MediaPipe landmark (0..1) onto the live viewport stage,
  * matching CSS `object-fit: cover` + `transform: scaleX(-1)`.
  */
 function mapLandmarkToStage(
   nx: number,
   ny: number,
   videoWidth: number,
-  videoHeight: number
+  videoHeight: number,
+  stageW: number,
+  stageH: number
 ): StagePoint {
   const vw = videoWidth || 16;
   const vh = videoHeight || 9;
-  const coverScale = Math.max(STAGE_WIDTH / vw, STAGE_HEIGHT / vh);
+  const coverScale = Math.max(stageW / vw, stageH / vh);
   const renderedW = vw * coverScale;
   const renderedH = vh * coverScale;
-  const offsetX = (renderedW - STAGE_WIDTH) / 2;
-  const offsetY = (renderedH - STAGE_HEIGHT) / 2;
+  const offsetX = (renderedW - stageW) / 2;
+  const offsetY = (renderedH - stageH) / 2;
 
   return {
     x: (1 - nx) * renderedW - offsetX,
@@ -51,10 +55,18 @@ function mapLandmarkToStage(
   };
 }
 
-export function useHandTracking({ enabled, onTelemetry }: UseHandTrackingOptions) {
+export function useHandTracking({
+  enabled,
+  stageWidth,
+  stageHeight,
+  onTelemetry,
+}: UseHandTrackingOptions) {
   const [cameraMode, setCameraMode] = useState<CameraMode>('idle');
   const [tracking, setTracking] = useState<TrackingStatus>('finding');
   const [errorText, setErrorText] = useState<string | null>(null);
+
+  const stageSizeRef = useRef({ w: stageWidth, h: stageHeight });
+  stageSizeRef.current = { w: stageWidth, h: stageHeight };
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -62,7 +74,7 @@ export function useHandTracking({ enabled, onTelemetry }: UseHandTrackingOptions
   const rafRef = useRef<number | null>(null);
   const lastVideoTimeRef = useRef(-1);
 
-  const smoothPosRef = useRef({ x: STAGE_WIDTH / 2, y: STAGE_HEIGHT / 2 });
+  const smoothPosRef = useRef({ x: stageWidth / 2, y: stageHeight / 2 });
   const isPinchingRef = useRef(false);
   const hadHandRef = useRef(false);
   const swipeMinYRef = useRef<number | null>(null);
@@ -174,7 +186,8 @@ export function useHandTracking({ enabled, onTelemetry }: UseHandTrackingOptions
 
             const vw = video.videoWidth;
             const vh = video.videoHeight;
-            const stageLandmarks = hand.map((lm) => mapLandmarkToStage(lm.x, lm.y, vw, vh));
+            const { w: sw, h: sh } = stageSizeRef.current;
+            const stageLandmarks = hand.map((lm) => mapLandmarkToStage(lm.x, lm.y, vw, vh, sw, sh));
             const indexTip = stageLandmarks[8];
             const thumbTip = stageLandmarks[4];
 

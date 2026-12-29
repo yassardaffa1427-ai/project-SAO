@@ -33,7 +33,6 @@ export const PlayerStatsPanel: React.FC<PlayerStatsPanelProps> = ({
   return (
     <motion.div
       className="detail-group"
-      style={{ left: 212, top: 116 }}
       initial={{ opacity: 0, x: -12 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -10 }}
